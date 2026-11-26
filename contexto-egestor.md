@@ -150,11 +150,16 @@ A fila fica no **aparelho** (`localStorage`, chave `vds_fila_<papel>`), não no 
 | **Anexar PDF** | Jean e Tainara | lê o PDF que a loja manda e põe os pedidos na fila |
 | **Histórico** | Jean e Tainara | últimos 30 dias, agrupado por data, com o desfecho de cada pedido |
 
-Toda nota emitida — na **Autorizar** e no **Histórico** — ganha uma caixinha **Incluir no PDF**. O que estiver marcado vira **um arquivo só**, na ordem do número da NF-e: dez DANFEs soltos no WhatsApp viram bagunça do lado do Jean. A barra de baixo mostra quantas estão marcadas e manda.
+Toda nota emitida — na **Autorizar** e no **Histórico** — ganha uma caixinha **Marcar nota** (vale para PDF e XML). O que estiver marcado vira **um arquivo só**, na ordem do número da NF-e: dez DANFEs soltos no WhatsApp viram bagunça do lado do Jean. A barra de baixo mostra quantas estão marcadas e manda.
 
 Detalhes que economizam toque: assim que a leva é emitida, todas já saem marcadas (é o que ela faz em seguida); no histórico, cada dia com mais de uma nota tem um **Marcar as N notas do dia**; e marcar/desmarcar não redesenha a tela, para não fechar os dias que ela abriu.
 
 A barra tem sempre **Salvar PDF** (baixa o arquivo para o aparelho) e, quando o navegador oferece compartilhar arquivos, também **Enviar PDF** (abre o compartilhamento do Android/iOS — o WhatsApp está na lista). ⚠️ Isso inclui o **Chrome e o Edge do Windows**, que oferecem compartilhar: antes o app achava que era celular e mostrava só "Enviar PDF", sem nenhum botão que salvasse o arquivo no computador. Com três botões a barra não cabe numa linha no celular, então ela quebra em duas (texto em cima, botões embaixo).
+
+### XML das notas (`api/xmls.js`, desde 26/11/2026)
+As mesmas notas marcadas podem sair em XML: **Salvar XML** e **Enviar XML**. Uma nota sai como `NFe-<número>.xml`; várias vão num **`.zip`** (XML não se junta como PDF). Vem de `GET /v1/nfe/{codigo}/xml`, que só atende nota autorizada ou cancelada. O ZIP é montado à mão com o `zlib` do Node, sem dependência.
+
+⚠️ **XML e ZIP não estão na lista de tipos que os navegadores costumam compartilhar** (MDN, `navigator.share`; PDF está). Por isso o **Enviar XML** tenta compartilhar e, se o aparelho recusar, salva o arquivo e avisa para anexar como documento no WhatsApp ou e-mail.
 
 ### Como a lista do Autorizar se mantém em dia (desde 10/11/2026)
 Ela mora no eGestor (orçamentos com a tag `APP_PEDIDOS`), então a tela da Tainara só sabe do que o Jean mandou **se perguntar**. Antes só perguntava ao abrir o app, depois de autorizar e no botão "Atualizar lista" — que nem aparecia com a lista vazia. Pedido novo ficava invisível até recarregar a página.

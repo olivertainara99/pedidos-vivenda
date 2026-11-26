@@ -36,7 +36,7 @@ body{
   font-family:Archivo,"Segoe UI",system-ui,sans-serif;
   font-size:16px; line-height:1.45; -webkit-text-size-adjust:100%;
 }
-.env{max-width:680px; margin:0 auto; padding:20px 16px 164px}
+.env{max-width:680px; margin:0 auto; padding:20px 16px 196px}
 
 .topo{display:flex; align-items:center; gap:14px; margin-bottom:10px; padding-bottom:14px; border-bottom:1px solid var(--borda)}
 .topo h1{font-family:"Instrument Serif",Georgia,serif; font-weight:400; font-size:32px; line-height:1.05; margin:0; letter-spacing:-.01em}
@@ -172,11 +172,12 @@ input,button,select{font:inherit; color:inherit}
 .barra .cont{font-size:13px; color:var(--fraca); line-height:1.3}
 .barra .cont b{color:var(--tinta); font-size:15px; display:block; font-variant-numeric:tabular-nums}
 .barra .grupo-btn{display:flex; gap:8px}
-/* a barra do DANFE tem tres botoes: no celular nao cabem ao lado do texto, entao
-   quebra em duas linhas (texto em cima, botoes embaixo a direita) em vez de espremer */
+/* barra das notas marcadas: texto e Limpar em cima; PDF e XML numa grade embaixo
+   (duas colunas no celular, uma linha só em tela larga) */
 .barra .danfe-barra{width:100%; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px}
-.barra .danfe-barra .grupo-btn{margin-left:auto}
+.barra .acoes-notas{width:100%; display:grid; grid-template-columns:1fr 1fr; gap:8px}
 .barra .danfe-barra .btn{white-space:nowrap}
+@media (min-width:560px){.barra .acoes-notas{grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:1fr}}
 
 .aviso{border:1px solid color-mix(in srgb,var(--perigo) 40%,var(--borda)); background:color-mix(in srgb,var(--perigo) 8%,transparent); border-radius:9px; padding:11px 13px; font-size:13.5px; margin-bottom:14px}
 .aviso b{display:block; margin-bottom:3px}
@@ -1178,15 +1179,63 @@ input,button,select{font:inherit; color:inherit}
       if(!soSalvar && navigator.canShare && navigator.canShare({files:[arq]})){
         await navigator.share({files:[arq], title: nome});
       }else{
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url; a.download = nome;
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(function(){ URL.revokeObjectURL(url); }, 5000);
+        baixarArquivo(blob, nome);
       }
     }catch(e){
       // cancelar o compartilhamento não é erro
       if(e && e.name !== 'AbortError') alert(e.message);
+    }finally{
+      if(botao){ botao.disabled = false; botao.textContent = rotulo; }
+    }
+  }
+
+  function baixarArquivo(blob, nome){
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 5000);
+  }
+
+  // ---------- XML ----------
+  // uma nota sai como .xml; várias, num .zip (cada XML é um documento fiscal à parte)
+  function nomeDoXml(notas){
+    var n = numerosEmOrdem(notas);
+    if(notas.length === 1) return 'NFe-' + (n[0] || notas[0].codigo) + '.xml';
+    return 'NFe-' + n[0] + '-a-' + n[n.length-1] + '-xml.zip';
+  }
+
+  async function mandarXmls(botao, soSalvar){
+    var notas = marcadas();
+    if(!notas.length) return;
+    var rotulo = botao ? botao.textContent : '';
+    if(botao){ botao.disabled = true; botao.textContent = 'Buscando…'; }
+    try{
+      var r = await fetch('/api/xmls', {
+        method:'POST', credentials:'same-origin',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({notas: notas.map(function(n){ return {codigo:n.codigo, numero:n.numero}; })})
+      });
+      if(!r.ok){
+        var j = null; try{ j = await r.json(); }catch(e){}
+        throw new Error((j && j.erro) || 'Não consegui baixar o XML.');
+      }
+      var blob = await r.blob();
+      var nome = nomeDoXml(notas);
+      if(soSalvar){ baixarArquivo(blob, nome); return; }
+
+      var arq = new File([blob], nome, {type: notas.length === 1 ? 'application/xml' : 'application/zip'});
+      if(navigator.canShare && navigator.canShare({files:[arq]})){
+        try{ await navigator.share({files:[arq], title: nome}); return; }
+        catch(e){ if(e && e.name === 'AbortError') return; }
+      }
+      // XML e ZIP ficam fora da lista de tipos que vários navegadores compartilham:
+      // em vez de falhar calado, salva o arquivo e diz o que fazer
+      baixarArquivo(blob, nome);
+      alert('Este navegador não deixa compartilhar arquivo XML. Salvei "' + nome +
+        '" na pasta Downloads — anexe por lá, no WhatsApp ou no e-mail, como documento.');
+    }catch(e){
+      alert(e.message);
     }finally{
       if(botao){ botao.disabled = false; botao.textContent = rotulo; }
     }
@@ -1209,7 +1258,7 @@ input,button,select{font:inherit; color:inherit}
     var on = !!estado.selDanfe[codNota];
     return '<label class="escolher' + (on ? ' on' : '') + '">' +
       '<input type="checkbox" data-danfe="' + codNota + '|' + (Number(numero) || '') + '"' + (on ? ' checked' : '') + '>' +
-      '<span>Incluir no PDF</span></label>';
+      '<span>Marcar nota</span></label>';
   }
 
   function limparMarcadas(){
@@ -1227,14 +1276,18 @@ input,button,select{font:inherit; color:inherit}
   function barraDanfe(){
     var n = marcadas().length;
     if(!n) return '';
+    var envia = podeCompartilhar();
     return '<div class="danfe-barra"><div class="cont"><b>' + n + (n === 1 ? ' nota marcada' : ' notas marcadas') + '</b>' +
-      (n === 1 ? 'o DANFE dela' : 'todas num arquivo só') + '</div>' +
-      '<div class="grupo-btn"><button class="btn miudo" id="btnLimparDanfe">Limpar</button>' +
+      (n === 1 ? 'DANFE e XML dela' : 'PDF num arquivo só · XML num .zip') + '</div>' +
+      '<button class="btn miudo" id="btnLimparDanfe">Limpar</button>' +
       // Salvar existe sempre. Antes o botão virava "Enviar" assim que o navegador
       // oferecia compartilhar — e o Chrome/Edge do Windows oferece, então no
       // computador a única opção era a janela de compartilhar do sistema.
-      '<button class="btn' + (podeCompartilhar() ? ' miudo' : ' principal') + '" id="btnSalvarDanfe">Salvar PDF</button>' +
-      (podeCompartilhar() ? '<button class="btn principal" id="btnMandarDanfe">Enviar PDF</button>' : '') +
+      '<div class="acoes-notas">' +
+      '<button class="btn miudo' + (envia ? '' : ' principal') + '" id="btnSalvarDanfe">Salvar PDF</button>' +
+      (envia ? '<button class="btn miudo principal" id="btnMandarDanfe">Enviar PDF</button>' : '') +
+      '<button class="btn miudo" id="btnSalvarXml">Salvar XML</button>' +
+      (envia ? '<button class="btn miudo" id="btnMandarXml">Enviar XML</button>' : '') +
       '</div></div>';
   }
 
@@ -1245,6 +1298,10 @@ input,button,select{font:inherit; color:inherit}
     if(sal) sal.addEventListener('click', function(){ mandarDanfes(sal, true); });
     var man = el('btnMandarDanfe');
     if(man) man.addEventListener('click', function(){ mandarDanfes(man, false); });
+    var salX = el('btnSalvarXml');
+    if(salX) salX.addEventListener('click', function(){ mandarXmls(salX, true); });
+    var manX = el('btnMandarXml');
+    if(manX) manX.addEventListener('click', function(){ mandarXmls(manX, false); });
   }
 
   // ---------- anexo ----------
